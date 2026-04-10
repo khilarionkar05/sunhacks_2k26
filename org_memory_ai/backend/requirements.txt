@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+chromadb
+pymupdf
+schedule
+python-dotenv
+neo4j
+google-api-python-client
+google-auth-oauthlib
+slack_sdk

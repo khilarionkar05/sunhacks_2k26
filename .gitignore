@@ -1,0 +1,5 @@
+chroma_storage/
+org_memory_ai/chroma_storage/
+*.sqlite3
+__pycache__/
+.env

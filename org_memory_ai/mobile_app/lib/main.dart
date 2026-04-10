@@ -3,7 +3,7 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'dart:ui';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
-import 'package:socket_io_client/socket_io_client.dart' as io; // 🔥 Added for Socket
+import 'package:socket_io_client/socket_io_client.dart' as io;
 
 void main() => runApp(const DecisionEngineApp());
 
@@ -14,9 +14,11 @@ class DecisionEngineApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: Colors.black,
-        primaryColor: const Color(0xFFFF2D55),
+      theme: ThemeData(
+        brightness: Brightness.light,
+        scaffoldBackgroundColor: const Color(0xFFF5F7FB),
+        primaryColor: const Color(0xFF6C63FF),
+        fontFamily: 'Poppins',
       ),
       home: const Dashboard(),
     );
@@ -29,43 +31,54 @@ class Dashboard extends StatefulWidget {
   State<Dashboard> createState() => _DashboardState();
 }
 
-class _DashboardState extends State<Dashboard> {
+class _DashboardState extends State<Dashboard> with TickerProviderStateMixin {
   final TextEditingController _queryController = TextEditingController();
   final List<Map<String, dynamic>> _history = [];
   bool _isLoading = false;
-  
-  // Voice Logic
+
   late stt.SpeechToText _speech;
   bool _isListening = false;
 
-  // 🔥 UPDATED IP ADDRESS
+  // Animation Controllers for Voice "Wave"
+  late AnimationController _waveController;
+  late Animation<double> _waveAnimation;
+
+  // Change this to your laptop's current IPv4
   final String apiUrl = "http://20.20.18.53:8000/ask";
-  late IO.Socket socket;
+  late io.Socket socket;
 
   @override
   void initState() {
     super.initState();
     _speech = stt.SpeechToText();
-    initSocket(); // 🔥 Start Socket Connection
+
+    _waveController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1000),
+    )..repeat(reverse: true);
+
+    _waveAnimation = Tween<double>(begin: 0.9, end: 1.3).animate(
+      CurvedAnimation(parent: _waveController, curve: Curves.easeInOutQuart),
+    );
+
+    initSocket();
   }
 
-  // 🔥 Initialize Socket.io
   void initSocket() {
-    socket = IO.io('http://20.20.18.53:8000', <String, dynamic>{
+    socket = io.io('http://20.20.18.53:8000', <String, dynamic>{
       'transports': ['websocket'],
       'autoConnect': true,
     });
 
-    socket.onConnect((_) => debugPrint('✅ Connected to AXON Socket'));
+    socket.onConnect((_) => debugPrint('✅ Secure Link Established'));
 
     socket.on('new_ingestion', (data) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: Colors.pinkAccent,
+          backgroundColor: const Color(0xFF6C63FF),
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          content: Text("🚀 New ${data['type']} Synced: ${data['title']}"),
+          content: Text("🚀 Memory Updated: ${data['title']}"),
         ),
       );
     });
@@ -73,25 +86,10 @@ class _DashboardState extends State<Dashboard> {
 
   void _listen() async {
     if (!_isListening) {
-      bool available = await _speech.initialize(
-        onStatus: (status) {
-          if (status == 'listening') setState(() => _isListening = true);
-          if (status == 'notListening' || status == 'done') {
-            setState(() => _isListening = false);
-          }
-        },
-        onError: (error) => debugPrint("Speech Error: $error"),
-      );
-
+      bool available = await _speech.initialize();
       if (available) {
         setState(() => _isListening = true);
-        _speech.listen(
-          onResult: (val) => setState(() {
-            _queryController.text = val.recognizedWords;
-          }),
-          listenFor: const Duration(seconds: 30), 
-          pauseFor: const Duration(seconds: 3),
-        );
+        _speech.listen(onResult: (val) => setState(() => _queryController.text = val.recognizedWords));
       }
     } else {
       setState(() => _isListening = false);
@@ -103,10 +101,10 @@ class _DashboardState extends State<Dashboard> {
   Future<void> handleAnalyze() async {
     if (_queryController.text.isEmpty) return;
     String userQuery = _queryController.text;
-    
-    setState(() { 
-      _isLoading = true; 
-      _queryController.clear(); 
+
+    setState(() {
+      _isLoading = true;
+      _queryController.clear();
     });
 
     try {
@@ -114,103 +112,91 @@ class _DashboardState extends State<Dashboard> {
         Uri.parse(apiUrl),
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({"prompt": userQuery}),
-      ).timeout(const Duration(seconds: 8)); // Added timeout for safety
+      ).timeout(const Duration(seconds: 10));
 
       if (!mounted) return;
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         setState(() {
-          _history.add({
-            "isUser": true,
-            "text": userQuery,
-          });
-
-          // ✅ UPDATED TO MATCH NEW PYTHON BACKEND KEYS
+          _history.add({"isUser": true, "text": userQuery});
           _history.add({
             "isUser": false,
             "text": data['answer'] ?? "No match found.",
-            "logic": data['logic'] ?? "Neural Extraction",
-            "ref": data['source'] ?? "General Knowledge",
-            "ref_data": data,
+            "logic": data['logic'] ?? "Strategic reasoning validated.",
+            "ref": data['source'] ?? "Internal Archive",
           });
         });
       }
     } catch (e) {
-      debugPrint("Error: $e");
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("⚠️ Connection Failed: Check Laptop IP & Firewall")),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("⚠️ Server Offline")));
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
   @override
+  void dispose() {
+    _waveController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: const Icon(Icons.arrow_back_ios_new, size: 18),
-        title: Column(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFFE0E7FF), Color(0xFFFDF2F8), Color(0xFFE0F7FA)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: Stack(
           children: [
-            const Text("AXON", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: 2)),
-            Text("Organizational Memory Agent", style: TextStyle(fontSize: 14, color: Colors.white.withValues(alpha: 0.5))),
+            SafeArea(
+              child: Column(
+                children: [
+                  _buildHeader(),
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      itemCount: _history.length,
+                      itemBuilder: (context, index) => _buildChatBubble(_history[index]),
+                    ),
+                  ),
+                  if (_isLoading) _buildLoadingIndicator(),
+                  _buildFloatingInput(),
+                ],
+              ),
+            ),
+            if (_isListening) _buildVoiceOverlay(),
           ],
         ),
-        centerTitle: true,
-        actions: const [Icon(Icons.more_vert), SizedBox(width: 15)],
-      ),
-      body: Stack(
-        children: [
-          Column(
-            children: [
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  itemCount: _history.length,
-                  itemBuilder: (context, index) => _buildChatBubble(_history[index]),
-                ),
-              ),
-              if (_isLoading) const LinearProgressIndicator(color: Colors.pinkAccent, backgroundColor: Colors.transparent),
-              _buildFloatingInput(),
-            ],
-          ),
-          if (_isListening) _buildVoiceOverlay(),
-        ],
       ),
     );
   }
 
-  Widget _buildVoiceOverlay() {
-    return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-      child: Container(
-        color: Colors.black.withValues(alpha: 0.8),
-        width: double.infinity,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Text("LISTENING TO CONTEXT...", style: TextStyle(color: Colors.pinkAccent, letterSpacing: 2, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 50),
-            Container(
-              height: 120, width: 120,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const RadialGradient(colors: [Color(0xFFE91E63), Color(0xFF9C27B0)]),
-                boxShadow: [BoxShadow(color: Colors.pinkAccent.withValues(alpha: 0.3), blurRadius: 40, spreadRadius: 10)]
-              ),
-              child: const Icon(Icons.mic, color: Colors.white, size: 40),
+  Widget _buildHeader() {
+    return Padding(
+      padding: const EdgeInsets.all(20.0),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.auto_awesome, color: Color(0xFF6C63FF)),
+          const SizedBox(width: 10),
+          ShaderMask(
+            shaderCallback: (bounds) => const LinearGradient(
+              colors: [Color(0xFF6C63FF), Color(0xFF00C9FF)],
+            ).createShader(bounds),
+            child: const Text(
+              "AXON ENGINE",
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 1.5),
             ),
-            const SizedBox(height: 50),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 40),
-              child: Text(_queryController.text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, color: Colors.white)),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -219,162 +205,197 @@ class _DashboardState extends State<Dashboard> {
     bool isUser = msg['isUser'];
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: Column(
-        crossAxisAlignment: isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-        children: [
-          Container(
-            margin: const EdgeInsets.symmetric(vertical: 5),
-            padding: const EdgeInsets.all(16),
-            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
-            decoration: BoxDecoration(
-              gradient: isUser 
-                ? const LinearGradient(colors: [Color(0xFFE91E63), Color(0xFF9C27B0)]) 
-                : null,
-              color: isUser ? null : const Color(0xFF1E1E1E), 
-              borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(20),
-                topRight: const Radius.circular(20),
-                bottomLeft: Radius.circular(isUser ? 20 : 4),
-                bottomRight: Radius.circular(isUser ? 4 : 20),
-              ),
-            ),
-            child: Text(msg['text'], style: const TextStyle(color: Colors.white, fontSize: 18, height: 1.4)),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 400),
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.all(16),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
+        decoration: BoxDecoration(
+          color: isUser ? const Color(0xFF6C63FF) : Colors.white.withValues(alpha: 0.7),
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(20),
+            topRight: const Radius.circular(20),
+            bottomLeft: Radius.circular(isUser ? 20 : 4),
+            bottomRight: Radius.circular(isUser ? 4 : 20),
           ),
-          if (!isUser) ...[
-            Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.psychology_outlined, color: Colors.pinkAccent, size: 14),
-                      const SizedBox(width: 6),
-                      // 🔥 Wrap with Flexible to prevent overflow
-                      Flexible(
-                        child: Text(msg['logic'] ?? "Neural Extraction", 
-                          style: const TextStyle(color: Colors.pinkAccent, fontSize: 14),
-                          overflow: TextOverflow.visible,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  GestureDetector(
-                    onTap: () {
-                      if (msg['ref_data'] != null) {
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => SourceDetail(ref: msg['ref_data'])));
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.cyanAccent.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.cyanAccent.withValues(alpha: 0.2)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            msg['ref'].toString().toLowerCase().contains('.pdf') ? Icons.picture_as_pdf : Icons.email,
-                            color: Colors.cyanAccent, size: 12
-                          ),
-                          const SizedBox(width: 6),
-                          // 🔥 Wrap with Flexible to prevent overflow
-                          Flexible(
-                            child: Text(msg['ref'], 
-                              style: const TextStyle(color: Colors.cyanAccent, fontSize: 13, fontWeight: FontWeight.bold),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+          border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 4))
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(msg['text'], style: TextStyle(color: isUser ? Colors.white : Colors.black87, fontSize: 16)),
+            if (!isUser) ...[
+              const Divider(color: Colors.black12, height: 20),
+              Text(msg['logic'], style: const TextStyle(color: Color(0xFF6C63FF), fontSize: 12, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.05), borderRadius: BorderRadius.circular(8)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.link, size: 12, color: Colors.blueGrey),
+                    const SizedBox(width: 4),
+                    Flexible(child: Text(msg['ref'], style: const TextStyle(fontSize: 10, color: Colors.blueGrey))),
+                  ],
+                ),
               ),
-            ),
-          ]
-        ],
+            ],
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildFloatingInput() {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
-      decoration: const BoxDecoration(color: Colors.black),
+      margin: const EdgeInsets.fromLTRB(20, 10, 20, 30),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(35),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 20)],
+      ),
       child: Row(
         children: [
+          const SizedBox(width: 15),
           Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 15),
-              height: 55,
-              decoration: BoxDecoration(
-                color: const Color(0xFF121212),
-                borderRadius: BorderRadius.circular(30),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-              ),
-              child: TextField(
-                controller: _queryController,
-                style: const TextStyle(color: Colors.white, fontSize: 18),
-                decoration: const InputDecoration(
-                  hintText: "Query AXON Engine...",
-                  hintStyle: TextStyle(color: Colors.white38),
-                  border: InputBorder.none,
-                ),
-              ),
+            child: TextField(
+              controller: _queryController,
+              decoration: const InputDecoration(hintText: "Query Decision Memory...", border: InputBorder.none),
             ),
           ),
-          const SizedBox(width: 10),
           GestureDetector(
             onTap: _listen,
             child: CircleAvatar(
-              backgroundColor: _isListening ? Colors.pinkAccent : const Color(0xFF121212),
-              child: Icon(_isListening ? Icons.stop : Icons.mic_none, color: Colors.white),
+              backgroundColor: const Color(0xFF6C63FF),
+              child: Icon(_isListening ? Icons.stop : Icons.mic, color: Colors.white),
             ),
           ),
-          const SizedBox(width: 10),
-          GestureDetector(
-            onTap: handleAnalyze,
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(colors: [Color(0xFFE91E63), Color(0xFF9C27B0)]),
-              ),
-              child: _isLoading 
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : const Icon(Icons.send_rounded, color: Colors.white, size: 20),
-            ),
-          ),
+          const SizedBox(width: 5),
+          IconButton(onPressed: handleAnalyze, icon: const Icon(Icons.send_rounded, color: Color(0xFF6C63FF))),
         ],
       ),
     );
   }
-}
 
-class SourceDetail extends StatelessWidget {
-  final dynamic ref;
-  const SourceDetail({super.key, required this.ref});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(title: Text(ref['source'] ?? "Detail"), backgroundColor: Colors.transparent),
-      body: Container(
-        margin: const EdgeInsets.all(20),
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.white10)),
-        child: SingleChildScrollView(
-          child: SelectableText(
-            ref['answer'] ?? "No content data available.",
-            style: TextStyle(fontSize: 18, height: 1.6, color: Colors.white.withValues(alpha: 0.8)),
-          ),
-        ),
-      ),
+  Widget _buildLoadingIndicator() {
+    return const Padding(
+      padding: EdgeInsets.all(8.0),
+      child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF6C63FF))),
     );
   }
-}
+Widget _buildVoiceOverlay() {
+    return BackdropFilter(
+      // 🧊 Glassmorphism Blur Effect
+      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+      child: Container(
+        color: Colors.white.withValues(alpha: 0.85),
+        width: double.infinity,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // 🏷️ Status Label
+            const Text(
+              "AXON IS LISTENING",
+              style: TextStyle(
+                color: Color(0xFF6C63FF),
+                fontWeight: FontWeight.bold,
+                letterSpacing: 3,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 50),
+
+            // 🎤 Pulsing Mic Core
+            AnimatedBuilder(
+              animation: _waveAnimation,
+              builder: (context, child) {
+                return Container(
+                  height: 160 * _waveAnimation.value,
+                  width: 160 * _waveAnimation.value,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF6C63FF), Color(0xFF00C9FF)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF6C63FF).withValues(alpha: 0.4),
+                        blurRadius: 60 * _waveAnimation.value,
+                        spreadRadius: 20 * _waveAnimation.value,
+                      ),
+                    ],
+                  ),
+                  child: const Icon(Icons.mic, color: Colors.white, size: 60),
+                );
+              },
+            ),
+
+            const SizedBox(height: 70),
+
+            // 🌊 Dynamic Neural Waves (5 Bars)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(5, (index) {
+                return AnimatedBuilder(
+                  animation: _waveController,
+                  builder: (context, child) {
+                    // Each bar has a slightly different offset for a "natural" look
+                    double height = (25 + (index * 12)) * _waveAnimation.value;
+                    return Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 5),
+                      width: 8,
+                      height: height,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF6C63FF), Color(0xFFB983FF)],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                    );
+                  },
+                );
+              }),
+            ),
+
+            const SizedBox(height: 50),
+
+            // 📝 Real-time Transcription Text
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 40),
+              child: Text(
+                _queryController.text.isEmpty
+                    ? "Start speaking your query..."
+                    : _queryController.text,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 20,
+                  color: Colors.black87,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            
+            const SizedBox(height: 40),
+            
+            // 🛑 Cancel/Stop Hint
+            TextButton(
+              onPressed: _listen,
+              child: const Text(
+                "TAP TO ANALYZE",
+                style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),  
+      ),
+    );
+  } }

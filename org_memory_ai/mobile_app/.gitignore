@@ -51,3 +51,7 @@ org_memory_ai/chroma_storage/
 chroma_storage/
 org_memory_ai/chroma_storage/
 *.sqlite3
+
+
+token.json
+credentials.json
